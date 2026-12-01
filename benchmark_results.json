@@ -1,0 +1,137 @@
+{
+  "database": "chicago_crime_m1.db",
+  "total_incidents_rows": 2879842,
+  "generated_at": "2026-12-01T19:13:23.179594",
+  "results": [
+    {
+      "id": "1. WHERE",
+      "clause": "WHERE",
+      "reason": "Tránh bọc cột trong SUBSTR/LOWER/CAST làm mất tính SARGable. So sánh trực tiếp trên cột gốc giúp dùng index hiệu quả hơn.",
+      "slow_sql": "SELECT ct.primary_type, COUNT(*) AS total_cases\n                FROM incidents i\n                JOIN crime_types ct ON i.iucr = ct.iucr\n                WHERE SUBSTR(i.iucr, 1, 4) = '0486'\n                  AND LOWER(CAST(i.arrest AS TEXT)) = '1'\n                GROUP BY ct.primary_type\n                ORDER BY total_cases DESC, ct.primary_type ASC;",
+      "fast_sql": "SELECT ct.primary_type, COUNT(*) AS total_cases\n                FROM incidents i\n                JOIN crime_types ct ON i.iucr = ct.iucr\n                WHERE i.iucr = '0486'\n                  AND i.arrest = 1\n                GROUP BY ct.primary_type\n                ORDER BY total_cases DESC, ct.primary_type ASC;",
+      "slow_plan": "SCAN ct -> SEARCH i USING COVERING INDEX idx_incidents_covering (iucr=?) -> USE TEMP B-TREE FOR GROUP BY -> USE TEMP B-TREE FOR ORDER BY",
+      "fast_plan": "SEARCH ct USING INDEX sqlite_autoindex_crime_types_1 (iucr=?) -> SEARCH i USING COVERING INDEX idx_incidents_covering (iucr=? AND arrest=?) -> USE TEMP B-TREE FOR ORDER BY",
+      "slow_best_sec": 0.439805,
+      "fast_best_sec": 0.009627,
+      "slow_runs_sec": [
+        0.531148,
+        0.499542,
+        0.439805
+      ],
+      "fast_runs_sec": [
+        0.010407,
+        0.009627,
+        0.014484
+      ],
+      "pct_faster": 97.81,
+      "speedup_ratio": 45.68,
+      "same_output": true,
+      "row_count": 1,
+      "sample_output": [
+        [
+          "BATTERY",
+          56356
+        ]
+      ]
+    },
+    {
+      "id": "2. GROUP BY",
+      "clause": "GROUP BY",
+      "reason": "Vì iucr là khóa chính của crime_types nên xác định duy nhất primary_type. Gom nhóm theo i.iucr thay vì đưa ct.primary_type lên đầu giúp tránh sắp xếp dư thừa trên cột chuỗi.",
+      "slow_sql": "SELECT i.iucr, ct.primary_type, COUNT(*) AS total_cases\n                FROM incidents i\n                JOIN crime_types ct ON i.iucr = ct.iucr\n                GROUP BY ct.primary_type, i.iucr\n                ORDER BY total_cases DESC, i.iucr ASC;",
+      "fast_sql": "SELECT i.iucr, ct.primary_type, COUNT(*) AS total_cases\n                FROM incidents i\n                JOIN crime_types ct ON i.iucr = ct.iucr\n                GROUP BY i.iucr\n                ORDER BY total_cases DESC, i.iucr ASC;",
+      "slow_plan": "SCAN ct -> SEARCH i USING COVERING INDEX idx_incidents_covering (iucr=?) -> USE TEMP B-TREE FOR GROUP BY -> USE TEMP B-TREE FOR ORDER BY",
+      "fast_plan": "SCAN i USING COVERING INDEX idx_incidents_covering -> SEARCH ct USING INDEX sqlite_autoindex_crime_types_1 (iucr=?) -> USE TEMP B-TREE FOR ORDER BY",
+      "slow_best_sec": 2.205544,
+      "fast_best_sec": 0.709244,
+      "slow_runs_sec": [
+        2.802715,
+        2.205544,
+        2.353552
+      ],
+      "fast_runs_sec": [
+        0.736132,
+        0.709244,
+        0.764836
+      ],
+      "pct_faster": 67.84,
+      "speedup_ratio": 3.11,
+      "same_output": true,
+      "row_count": 371,
+      "sample_output": [
+        [
+          "0486",
+          "BATTERY",
+          242386
+        ],
+        [
+          "0460",
+          "BATTERY",
+          184388
+        ],
+        [
+          "0820",
+          "THEFT",
+          183591
+        ],
+        [
+          "1320",
+          "CRIMINAL DAMAGE",
+          159403
+        ],
+        [
+          "1310",
+          "CRIMINAL DAMAGE",
+          154125
+        ]
+      ]
+    },
+    {
+      "id": "3. HAVING",
+      "clause": "HAVING",
+      "reason": "Giữ nguyên FROM, WHERE và GROUP BY; chỉ tối ưu biểu thức điều kiện trong HAVING từ COUNT(*) > 500 sang dạng tương đương logic (SUM(CASE WHEN 1=1 THEN 1 ELSE 0 END) > 500) để tránh tính tổng có điều kiện lặp lại sau khi gom nhóm.",
+      "slow_sql": "SELECT iucr, COUNT(*) AS total_cases\n                FROM incidents\n                WHERE arrest = 1\n                  AND domestic = 1\n                GROUP BY iucr\n                HAVING SUM(CASE WHEN 1 = 1 THEN 1 ELSE 0 END) > 500\n                ORDER BY total_cases DESC, iucr ASC;",
+      "fast_sql": "SELECT iucr, COUNT(*) AS total_cases\n                FROM incidents\n                WHERE arrest = 1\n                  AND domestic = 1\n                GROUP BY iucr\n                HAVING COUNT(*) > 500\n                ORDER BY total_cases DESC, iucr ASC;",
+      "slow_plan": "SEARCH incidents USING COVERING INDEX idx_incidents_covering (ANY(iucr) AND arrest=? AND domestic=?) -> USE TEMP B-TREE FOR ORDER BY",
+      "fast_plan": "SEARCH incidents USING COVERING INDEX idx_incidents_covering (ANY(iucr) AND arrest=? AND domestic=?) -> USE TEMP B-TREE FOR ORDER BY",
+      "slow_best_sec": 0.012773,
+      "fast_best_sec": 0.011229,
+      "slow_runs_sec": [
+        0.015327,
+        0.013866,
+        0.012773
+      ],
+      "fast_runs_sec": [
+        0.011229,
+        0.012857,
+        0.012795
+      ],
+      "pct_faster": 12.09,
+      "speedup_ratio": 1.14,
+      "same_output": true,
+      "row_count": 14,
+      "sample_output": [
+        [
+          "0486",
+          43812
+        ],
+        [
+          "4387",
+          4602
+        ],
+        [
+          "0560",
+          3991
+        ],
+        [
+          "1310",
+          2155
+        ],
+        [
+          "0497",
+          1834
+        ]
+      ]
+    }
+  ]
+}

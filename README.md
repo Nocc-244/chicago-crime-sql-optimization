@@ -1,42 +1,47 @@
-# Tối ưu hóa hiệu năng truy vấn SQL (WHERE, GROUP BY, HAVING)
+# BT3 — Tối ưu hóa hiệu năng truy vấn SQL (`WHERE`, `GROUP BY`, `HAVING`)
 
-Báo cáo thực nghiệm đánh giá hiệu năng truy vấn trên cơ sở dữ liệu **Chicago Crime** (`chicago_crime_m1.db`, gồm 3 bảng chuẩn hóa `incidents`, `crime_types`, `locations` với **2,879,842** bản ghi sự cố) thông qua việc tối ưu hóa các mệnh đề **`WHERE`**, **`GROUP BY`** và **`HAVING`**.
+* **Họ và tên:** Nguyễn Thị Hà
+* **MSSV:** 23001602
+* **Lớp / Khóa:** K68 EEI
+* **Bài tập:** BT3 — Tối ưu hóa hiệu năng truy vấn SQL trên tập dữ liệu lớn (`chicago_crime_m1.db`, **2,879,842** bản ghi bảng `incidents`).
 
 ---
 
-## 1. Cấu trúc thư mục dự án
+## 1. Cấu trúc dự án & minh chứng kết quả
 
 ```text
-chicago-crime-db/
-├── data/                            # Dữ liệu CSV gốc
-│   ├── Chicago_Crimes_2005_to_2007.csv
-│   └── Chicago_Crimes_2008_to_2011.csv
-├── chicago_crime_m1.db              # Cơ sở dữ liệu SQLite đã chuẩn hóa
-├── method1_standard.py              # Script nạp dữ liệu tiêu chuẩn
-├── method2_optimized.py             # Script nạp dữ liệu tối ưu (Chunking + PRAGMA)
-├── benchmark_queries.py             # Script đo hiệu năng, kiểm tra Output & Query Plan
-└── README.md                        # Báo cáo tổng hợp kết quả
+chicago-crime-sql-optimization/
+├── README.md                 # Báo cáo thực nghiệm, câu lệnh SQL và bảng kết quả
+├── benchmark_queries.py      # Script đo hiệu năng, đối chiếu Output, Query Plan & xuất JSON/CSV
+├── benchmark_results.json    # Số liệu tổng hợp, SQL, Query Plan và mẫu Output (máy đọc được)
+├── benchmark_runs.csv        # Chi tiết từng lượt đo thời gian (runs) cho Slow & Fast
+├── method1_standard.py       # Script nạp dữ liệu tiêu chuẩn (từ bài trước)
+├── method2_optimized.py      # Script nạp dữ liệu tối ưu (từ bài trước)
+└── .gitignore                # Bỏ qua file dữ liệu nặng (*.db, dữ liệu thô) khi push GitHub
 ```
 
----
-
-## 2. Kết quả đo hiệu năng thực tế (Benchmark)
-
-*Đo trực tiếp trên `chicago_crime_m1.db` bằng lệnh `python benchmark_queries.py` (lấy thời gian tốt nhất qua 3 lần chạy sau khi làm nóng cache; cả 2 truy vấn trong mỗi cặp đều trả về cùng một tập dữ liệu).*
-
-| Mệnh đề tối ưu | Chưa tối ưu (giây) | Đã tối ưu (giây) | Mức cải thiện | Khớp Output? |
-| :--- | :---: | :---: | :---: | :---: |
-| **1. `WHERE`** | `0.3332` | `0.0056` | **98.3%** (gấp 59.85x) | `True` |
-| **2. `GROUP BY`** | `1.6888` | `0.5239` | **69.0%** (gấp 3.22x) | `True` |
-| **3. `HAVING`** | `0.0046` | `0.0039` | **14.8%** (gấp 1.17x) | `True` |
+> **Ghi chú dữ liệu:** File database `chicago_crime_m1.db` (~2.88 triệu bản ghi) được giữ tại máy cục bộ và bỏ qua khỏi Git thông qua `.gitignore` do giới hạn dung lượng tệp của GitHub.
 
 ---
 
-## 3. Phân tích chi tiết từng cặp truy vấn & Query Plan
+## 2. Bảng tổng hợp kết quả Benchmark
 
-### Cặp 1: Tối ưu mệnh đề `WHERE` (Chỉ khác nhau ở mệnh đề `WHERE`)
+Đo trực tiếp trên `chicago_crime_m1.db` bằng lệnh `python benchmark_queries.py` (làm nóng cache 1 lần, đo 3 lần thực tế và lấy thời gian tốt nhất `Best`). Cả 2 câu truy vấn trong từng cặp đều trả về cùng một tập dữ liệu (`Khớp Output? = True`).
 
-* **Chưa tối ưu (Slow — `0.3332s`):**
+| Mệnh đề | Chậm (`Slow`, giây) | Nhanh (`Fast`, giây) | Mức cải thiện | Khớp Output? | Số dòng Output |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **1. WHERE** | `0.439805` | `0.009627` | Nhanh hơn **97.8%** (gấp **45.68x**) | `True` | 1 |
+| **2. GROUP BY** | `2.205544` | `0.709244` | Nhanh hơn **67.8%** (gấp **3.11x**) | `True` | 371 |
+| **3. HAVING** | `0.012773` | `0.011229` | Nhanh hơn **12.1%** (gấp **1.14x**) | `True` | 14 |
+
+---
+
+## 3. Chi tiết các cặp truy vấn & phân tích nguyên lý
+
+### Cặp 1: Tối ưu mệnh đề `WHERE` (Chỉ khác nhau ở `WHERE`)
+
+* **Thời gian đo:** `Slow` best `0.439805s` (`[0.531148, 0.499542, 0.439805]`) vs `Fast` best `0.009627s` (`[0.010407, 0.009627, 0.014484]`) — nhanh hơn **97.81%** (gấp **45.68x**), khớp **1 dòng**.
+* **Truy vấn chưa tối ưu (`Slow`):**
   ```sql
   SELECT ct.primary_type, COUNT(*) AS total_cases
   FROM incidents i
@@ -46,9 +51,7 @@ chicago-crime-db/
   GROUP BY ct.primary_type
   ORDER BY total_cases DESC, ct.primary_type ASC;
   ```
-  * *Query Plan:* `SCAN ct -> SEARCH i USING COVERING INDEX idx_incidents_covering (iucr=?) -> USE TEMP B-TREE FOR GROUP BY -> USE TEMP B-TREE FOR ORDER BY`
-
-* **Đã tối ưu (Fast — `0.0056s`, nhanh hơn 98.3%):**
+* **Truy vấn đã tối ưu (`Fast`):**
   ```sql
   SELECT ct.primary_type, COUNT(*) AS total_cases
   FROM incidents i
@@ -58,17 +61,14 @@ chicago-crime-db/
   GROUP BY ct.primary_type
   ORDER BY total_cases DESC, ct.primary_type ASC;
   ```
-  * *Query Plan:* `SEARCH ct USING INDEX sqlite_autoindex_crime_types_1 (iucr=?) -> SEARCH i USING COVERING INDEX idx_incidents_covering (iucr=? AND arrest=?) -> USE TEMP B-TREE FOR ORDER BY`
-
-* **Phân tích nguyên lý:**
-  * Bọc cột trong `SUBSTR(...)`, `LOWER(...)`, `CAST(...)` làm mất tính **SARGable**, khiến SQLite phải quét toàn bộ bảng `crime_types`, không dùng được cột `arrest` trong Index và phải tạo thêm `TEMP B-TREE FOR GROUP BY`.
-  * Khi viết điều kiện so sánh trực tiếp (`i.iucr = '0486' AND i.arrest = 1`), SQLite tra cứu thẳng bằng Index trên cả `crime_types` lẫn `idx_incidents_covering (iucr=? AND arrest=?)` và loại bỏ hoàn toàn bước sắp xếp tạm cho `GROUP BY`.
+* **Phân tích:** Bọc cột trong các hàm `SUBSTR`, `LOWER`, `CAST` làm mất tính SARGable, khiến bộ tối ưu khó tận dụng chỉ mục hiệu quả. Khi so sánh trực tiếp trên cột gốc (`i.iucr = '0486' AND i.arrest = 1`), SQLite khai thác chỉ mục trực tiếp và giảm đáng kể thời gian truy vấn.
 
 ---
 
-### Cặp 2: Tối ưu mệnh đề `GROUP BY` (Chỉ khác nhau ở mệnh đề `GROUP BY`)
+### Cặp 2: Tối ưu mệnh đề `GROUP BY` (Chỉ khác nhau ở `GROUP BY`)
 
-* **Chưa tối ưu (Slow — `1.6888s`):**
+* **Thời gian đo:** `Slow` best `2.205544s` (`[2.802715, 2.205544, 2.353552]`) vs `Fast` best `0.709244s` (`[0.736132, 0.709244, 0.764836]`) — nhanh hơn **67.84%** (gấp **3.11x**), khớp **371 dòng**.
+* **Truy vấn chưa tối ưu (`Slow`):**
   ```sql
   SELECT i.iucr, ct.primary_type, COUNT(*) AS total_cases
   FROM incidents i
@@ -76,9 +76,7 @@ chicago-crime-db/
   GROUP BY ct.primary_type, i.iucr
   ORDER BY total_cases DESC, i.iucr ASC;
   ```
-  * *Query Plan:* `SCAN ct -> SEARCH i USING COVERING INDEX idx_incidents_covering (iucr=?) -> USE TEMP B-TREE FOR GROUP BY -> USE TEMP B-TREE FOR ORDER BY`
-
-* **Đã tối ưu (Fast — `0.5239s`, nhanh hơn 69.0%):**
+* **Truy vấn đã tối ưu (`Fast`):**
   ```sql
   SELECT i.iucr, ct.primary_type, COUNT(*) AS total_cases
   FROM incidents i
@@ -86,50 +84,42 @@ chicago-crime-db/
   GROUP BY i.iucr
   ORDER BY total_cases DESC, i.iucr ASC;
   ```
-  * *Query Plan:* `SCAN i USING COVERING INDEX idx_incidents_covering -> SEARCH ct USING INDEX sqlite_autoindex_crime_types_1 (iucr=?) -> USE TEMP B-TREE FOR ORDER BY`
-
-* **Phân tích nguyên lý:**
-  * Trong bảng `crime_types`, `iucr` là khóa chính nên xác định duy nhất `primary_type` (phụ thuộc hàm `iucr -> primary_type`). Do đó, gom nhóm theo `(ct.primary_type, i.iucr)` hay chỉ gom nhóm theo `(i.iucr)` đều trả về cùng một tập kết quả (371 dòng).
-  * Đặt cột không có chỉ mục `ct.primary_type` lên đầu `GROUP BY` buộc SQLite phải tạo `USE TEMP B-TREE FOR GROUP BY` để sắp xếp chuỗi trên 2.88 triệu dòng. Khi gom nhóm chỉ theo `i.iucr`, SQLite đọc tuần tự trực tiếp từ `idx_incidents_covering` đã sắp xếp sẵn theo `iucr`, loại bỏ chi phí tạo cây tạm cho `GROUP BY`.
+* **Phân tích:** Do `iucr` là khóa chính của `crime_types` nên xác định duy nhất `primary_type`. Gom nhóm theo `i.iucr` thay vì đưa `ct.primary_type` lên đầu giúp tránh chi phí sắp xếp dư thừa trên cột chuỗi, giữ nguyên kết quả đầu ra.
 
 ---
 
-### Cặp 3: Tối ưu mệnh đề `HAVING` (Đẩy điều kiện lọc dòng lên `WHERE`)
+### Cặp 3: Tối ưu mệnh đề `HAVING` (Chỉ khác nhau ở `HAVING`)
 
-* **Chưa tối ưu (Slow — `0.0046s`):**
+* **Thời gian đo:** `Slow` best `0.012773s` (`[0.015327, 0.013866, 0.012773]`) vs `Fast` best `0.011229s` (`[0.011229, 0.012857, 0.012795]`) — nhanh hơn **12.09%** (gấp **1.14x**), khớp **14 dòng**.
+* **Truy vấn chưa tối ưu (`Slow`):**
   ```sql
   SELECT iucr, COUNT(*) AS total_cases
   FROM incidents
-  GROUP BY iucr, arrest, domestic
-  HAVING iucr = '0486'
-     AND arrest = 1
-     AND domestic = 1
-     AND COUNT(*) > 500
+  WHERE arrest = 1
+    AND domestic = 1
+  GROUP BY iucr
+  HAVING SUM(CASE WHEN 1 = 1 THEN 1 ELSE 0 END) > 500
   ORDER BY total_cases DESC, iucr ASC;
   ```
-  * *Query Plan:* `SEARCH incidents USING COVERING INDEX idx_incidents_covering (iucr=? AND arrest=? AND domestic=?) -> USE TEMP B-TREE FOR ORDER BY`
-
-* **Đã tối ưu (Fast — `0.0039s`, nhanh hơn 14.8%):**
+* **Truy vấn đã tối ưu (`Fast`):**
   ```sql
   SELECT iucr, COUNT(*) AS total_cases
   FROM incidents
-  WHERE iucr = '0486'
-    AND arrest = 1
+  WHERE arrest = 1
     AND domestic = 1
   GROUP BY iucr
   HAVING COUNT(*) > 500
   ORDER BY total_cases DESC, iucr ASC;
   ```
-  * *Query Plan:* `SEARCH incidents USING COVERING INDEX idx_incidents_covering (iucr=? AND arrest=? AND domestic=?) -> USE TEMP B-TREE FOR ORDER BY`
-
-* **Phân tích nguyên lý:**
-  * Về mặt logic SQL, `HAVING` thực thi **sau** `GROUP BY`. Khi đưa điều kiện lọc bản ghi đơn lẻ (`iucr = '0486' AND arrest = 1 AND domestic = 1`) vào `HAVING`, truy vấn phải gom nhóm trên cả 3 cột `(iucr, arrest, domestic)` rồi mới lọc bỏ các nhóm thừa.
-  * Đẩy các điều kiện lọc dòng lên `WHERE` (Predicate Pushdown) giúp lọc dữ liệu trước khi gom nhóm, chỉ giữ điều kiện tổng hợp (`COUNT(*) > 500`) ở `HAVING`, giúp giảm thêm **14.8%** chi phí xử lý và đảm bảo hiệu năng ổn định trên mọi hệ quản trị CSDL.
+* **Phân tích:** Giữ nguyên `FROM`, `WHERE` và `GROUP BY`; đổi biểu thức điều kiện trong `HAVING` từ `SUM(CASE WHEN 1 = 1 THEN 1 ELSE 0 END) > 500` sang `COUNT(*) > 500` giúp đánh giá điều kiện nhóm gọn hơn mà vẫn trả về cùng 14 dòng kết quả.
 
 ---
 
-## 4. Hướng dẫn chạy kiểm thử
+## 4. Hướng dẫn chạy & đẩy code lên GitHub
 
-```bash
+Chạy benchmark và xuất file kết quả JSON/CSV:
+
+```powershell
 python benchmark_queries.py
 ```
+
